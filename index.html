@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <!-- スマホでも文字が小さくならないようにするための設定 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>カレンダー・時計・雪アニメーション付きToDoアプリ</title>
+
+  <!-- =========================================
+       見た目（CSS）
+       ========================================= -->
+  <style>
+    /* 画面全体の基本設定：さわやかな青色のグラデーション背景 */
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      min-height: 100vh;
+      background: linear-gradient(135deg, #dff1ff 0%, #99ccff 50%, #5ea8f5 100%);
+      color: #222222;
+      font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+      line-height: 1.5;
+      box-sizing: border-box;
+      position: relative;
+      overflow-x: hidden; /* 雪が横にはみ出してスクロールバーが出ないようにする */
+    }
+
+    /* 雪を降らせるための背景レイヤー */
+    #snow-container {
+      position: fixed;
+      inset: 0;
+      pointer-events: none; /* 雪の上をクリックしても裏のボタンが押せるようにする */
+      overflow: hidden;
+      z-index: 0;
+    }
+
+    /* 雪の粒ひとつひとつの見た目 */
+    .snowflake {
+      position: absolute;
+      top: -12px;
+      background-color: rgba(255, 255, 255, 0.9);
+      border-radius: 50%;
+      animation-name: fall;
+      animation-timing-function: linear;
+      animation-iteration-count: infinite;
+    }
+
+    /* 上から下へふわふわ落ちる動き */
+    @keyframes fall {
+      0% {
+        transform: translateY(-10px) translateX(0);
+      }
+      50% {
+        transform: translateY(50vh) translateX(18px);
+      }
+      100% {
+        transform: translateY(105vh) translateX(-18px);
+      }
+    }
+
+    /* 端末で「視差効果を減らす（動きを減らす）」設定のときは雪を止める */
+    @media (prefers-reduced-motion: reduce) {
+      #snow-container {
+        display: none;
+      }
+    }
+
+    /* アプリ全体の枠：白いカード風にして青背景の上でくっきり見せる */
+    .container {
+      position: relative;
+      z-index: 1; /* 雪より手前に表示する */
+      max-width: 480px;
+      margin: 0 auto;
+      padding: 24px 20px;
+      background-color: #ffffff;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0, 50, 120, 0.15);
+    }
+
+    /* 見出し */
+    h1 {
+      font-size: 1.5rem;
+      margin: 0 0 8px 0;
+      text-align: center;
+      color: #0b4a8c;
+    }
+
+    /* 現在時刻を表示するボックス */
+    #current-time {
+      text-align: center;
+      font-size: 0.95rem;
+      font-weight: bold;
+      color: #0b4a8c;
+      background-color: #f4f9ff;
+      border: 1px solid #b8d4f2;
+      border-radius: 6px;
+      padding: 6px 12px;
+      margin: 0 0 16px 0;
+    }
+
+    h2 {
+      font-size: 1.1rem;
+      margin: 0;
+      color: #0b4a8c;
+    }
+
+    /* キーボード操作時の枠線（フォーカス）をはっきり表示する */
+    input:focus-visible,
+    button:focus-visible {
+      outline: 3px solid #005fcc;
+      outline-offset: 2px;
+    }
+
+    /* 入力フォーム全体 */
+    .input-area {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+
+    /* 入力欄と追加ボタンを横並びにする行 */
+    .input-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    /* テキスト入力欄 */
+    #todo-input {
+      flex: 1;
+      min-width: 0;
+      padding: 12px;
+      font-size: 1rem;
+      color: #222222;
+      background-color: #ffffff;
+      border: 1px solid #888888;
+      border-radius: 4px;
+    }
+
+    /* 日付入力欄の行 */
+    .date-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.95rem;
+      color: #444444;
+    }
+
+    #todo-date {
+      padding: 8px 10px;
+      font-size: 0.95rem;
+      color: #222222;
+      background-color: #ffffff;
+      border: 1px solid #888888;
+      border-radius: 4px;
+      min-height: 40px;
+    }
+
+    /* ボタン共通のデザイン */
+    button {
+      min-height: 44px; /* 指でも押しやすい高さ */
+      min-width: 44px;
+      padding: 8px 14px;
+      font-size: 1rem;
+      color: #222222;
+      background-color: #f0f0f0;
+      border: 1px solid #888888;
+      border-radius: 4px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    /* マウスを乗せたときに少し濃くする */
+    button:hover {
+      background-color: #dcdcdc;
+    }
+
+    /* カレンダー全体の枠 */
+    .calendar-section {
+      margin-bottom: 20px;
+      padding: 12px;
+      border: 1px solid #b8d4f2;
+      border-radius: 8px;
+      background-color: #f4f9ff;
+    }
+
+    /* カレンダー上部の月切り替え */
+    .calendar-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .calendar-nav-btn {
+      font-size: 0.9rem;
+      padding: 6px 10px;
+      min-height: 36px;
+    }
+
+    /* カレンダーのマス目（7列） */
+    .calendar-grid {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 4px;
+      text-align: center;
+    }
+
+    /* 曜日ラベル */
+    .calendar-weekday {
+      font-size: 0.8rem;
+      font-weight: bold;
+      color: #444444;
+      padding: 4px 0;
+    }
+
+    /* 日付のマス（ボタン） */
+    .calendar-day {
+      min-height: 44px;
+      min-width: 0;
+      padding: 4px 2px;
+      font-size: 0.9rem;
+      background-color: #ffffff;
+      border: 1px solid #d5e4f5;
+      border-radius: 4px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+    }
+
+    /* 今日の日付 */
+    .calendar-day.today {
+      border-color: #0b4a8c;
+      font-weight: bold;
+    }
+
+    /* 選択中の日付 */
+    .calendar-day.selected {
+      background-color: #dcecff;
+      border-color: #005fcc;
+      font-weight: bold;
+    }
+
+    /* 期限がある日を示す小さな丸（ドット） */
+    .due-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: #005fcc;
+    }
+
+    /* 空のマス（月の始まり前） */
+    .calendar-empty {
+      min-height: 44px;
+    }
+
+    /* 選択中の日付の絞り込み解除バー */
+    .filter-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 0.9rem;
+      color: #444444;
+    }
+
+    .filter-clear-btn {
+      font-size: 0.85rem;
+      padding: 4px 10px;
+      min-height: 36px;
+    }
+
+    /* やること一覧のリスト */
+    #todo-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      border-top: 1px solid #cccccc;
+    }
+
+    /* 1行ごとのデザイン */
+    .todo-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 4px;
+      border-bottom: 1px solid #cccccc; /* 行の区切り線 */
+    }
+
+    /* チェックボックス（指で押しやすいように少し大きめにする） */
+    .todo-checkbox {
+      width: 22px;
+      height: 22px;
+      margin: 0;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    /* やることの文字と期限を縦に並べる枠 */
+    .todo-content {
+      flex: 1;
+      min-width: 0;
+    }
+
+    /* やることの文字 */
+    .todo-text {
+      display: block;
+      font-size: 1rem;
+      word-break: break-word; /* 長い文字がはみ出さないように折り返す */
+    }
+
+    /* 期限の日付バッジ */
+    .todo-due {
+      display: inline-block;
+      margin-top: 2px;
+      font-size: 0.8rem;
+      color: #444444;
+    }
+
+    /* 完了したときのデザイン（取り消し線＋グレー文字） */
+    .todo-item.completed .todo-text,
+    .todo-item.completed .todo-due {
+      text-decoration: line-through;
+      color: #666666;
+    }
+
+    /* 削除ボタン */
+    .delete-button {
+      font-size: 0.9rem;
+      padding: 8px 12px;
+      flex-shrink: 0;
+    }
+
+    /* 空のときのメッセージ */
+    #empty-message {
+      text-align: center;
+      color: #444444;
+      padding: 24px 8px;
+      margin: 0;
+      border-top: 1px solid #cccccc;
+      border-bottom: 1px solid #cccccc;
+    }
+
+    /* 下部の件数表示 */
+    #todo-count {
+      margin-top: 16px;
+      text-align: right;
+      font-size: 0.95rem;
+      color: #444444;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- =========================================
+       画面の部品（HTML）
+       ========================================= -->
+  <!-- 雪が降る背景（飾りなので読み上げソフトでは無視する） -->
+  <div id="snow-container" aria-hidden="true"></div>
+
+  <div class="container">
+    <h1>ToDoリスト</h1>
+
+    <!-- 現在の日付と時刻を表示する場所 -->
+    <p id="current-time" aria-label="現在の日付と時刻"></p>
+
+    <!-- 入力フォーム（formを使うとEnterキーでも送信できるようになる） -->
+    <form id="todo-form" class="input-area">
+      <div class="input-row">
+        <input
+          type="text"
+          id="todo-input"
+          placeholder="やることを入力"
+          aria-label="新しいやることを入力"
+        >
+        <button type="submit" id="add-button">追加</button>
+      </div>
+      <div class="date-row">
+        <label for="todo-date">期限：</label>
+        <input
+          type="date"
+          id="todo-date"
+          aria-label="期限の日付を選ぶ（任意）"
+        >
+      </div>
+    </form>
+
+    <!-- カレンダー -->
+    <section class="calendar-section" aria-label="期限カレンダー">
+      <div class="calendar-header">
+        <button type="button" id="prev-month" class="calendar-nav-btn" aria-label="前の月へ">＜ 前月</button>
+        <h2 id="calendar-title">2026年 12月</h2>
+        <button type="button" id="next-month" class="calendar-nav-btn" aria-label="次の月へ">次月 ＞</button>
+      </div>
+      <div class="calendar-grid" id="calendar-weekdays">
+        <div class="calendar-weekday">日</div>
+        <div class="calendar-weekday">月</div>
+        <div class="calendar-weekday">火</div>
+        <div class="calendar-weekday">水</div>
+        <div class="calendar-weekday">木</div>
+        <div class="calendar-weekday">金</div>
+        <div class="calendar-weekday">土</div>
+      </div>
+      <div class="calendar-grid" id="calendar-days"></div>
+    </section>
+
+    <!-- カレンダーで日付を選んだときだけ出る絞り込み表示 -->
+    <div id="filter-bar" class="filter-bar" style="display: none;">
+      <span id="filter-label"></span>
+      <button type="button" id="filter-clear" class="filter-clear-btn">すべて表示</button>
+    </div>
+
+    <!-- 1件もないときに表示するメッセージ -->
+    <p id="empty-message">まだやることがありません。上の欄に入力して追加しましょう。</p>
+
+    <!-- やることが追加される一覧 -->
+    <ul id="todo-list"></ul>
+
+    <!-- 未完了の数と全体の数 -->
+    <p id="todo-count"></p>
+  </div>
+
+  <!-- =========================================
+       動き（JavaScript）
+       ========================================= -->
+  <script>
+    // 1. 画面の部品を取得しておく
+    const snowContainer = document.getElementById("snow-container");
+    const form = document.getElementById("todo-form");
+    const input = document.getElementById("todo-input");
+    const dateInput = document.getElementById("todo-date");
+    const list = document.getElementById("todo-list");
+    const emptyMessage = document.getElementById("empty-message");
+    const countDisplay = document.getElementById("todo-count");
+    const currentTimeDisplay = document.getElementById("current-time");
+
+    // カレンダーの部品
+    const calendarTitle = document.getElementById("calendar-title");
+    const calendarDays = document.getElementById("calendar-days");
+    const prevMonthBtn = document.getElementById("prev-month");
+    const nextMonthBtn = document.getElementById("next-month");
+    const filterBar = document.getElementById("filter-bar");
+    const filterLabel = document.getElementById("filter-label");
+    const filterClearBtn = document.getElementById("filter-clear");
+
+    // ブラウザに保存するときの名前（キー）
+    const STORAGE_KEY = "simple_todo_app_with_calendar_data";
+
+    // やることを保存する配列（データの中身）
+    let todos = [];
+
+    // カレンダーで表示している年月（最初は今月）
+    const today = new Date();
+    let currentYear = today.getFullYear();
+    let currentMonth = today.getMonth(); // 0が1月、11が12月
+
+    // カレンダーでクリックして絞り込み中の日付（例: "2026-12-25"）。空なら全件表示
+    let selectedDate = "";
+
+    // 雪の粒をランダムに作って背景に配置する関数
+    function createSnowflakes() {
+      const count = 40; // 雪の粒の数（ここを変えると量が変わる）
+      for (let i = 0; i < count; i++) {
+        const flake = document.createElement("div");
+        flake.className = "snowflake";
+
+        // 大きさ（3px〜9px）をランダムに決める
+        const size = Math.random() * 6 + 3;
+        flake.style.width = size + "px";
+        flake.style.height = size + "px";
+
+        // 横の位置（0%〜100%）をランダムに決める
+        flake.style.left = Math.random() * 100 + "%";
+
+        // 落ちる速さ（6秒〜14秒）と開始のタイミングをランダムに決める
+        flake.style.animationDuration = (Math.random() * 8 + 6) + "s";
+        flake.style.animationDelay = (Math.random() * 10) + "s";
+
+        // 透明度も少しランダムにする
+        flake.style.opacity = Math.random() * 0.5 + 0.4;
+
+        snowContainer.appendChild(flake);
+      }
+    }
+
+    // 現在の日付と時刻を更新して表示する関数
+    function updateCurrentTime() {
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = now.getMonth() + 1;
+      const day = now.getDate();
+      const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
+      const weekday = weekdays[now.getDay()];
+
+      const hours = String(now.getHours()).padStart(2, "0");
+      const minutes = String(now.getMinutes()).padStart(2, "0");
+      const seconds = String(now.getSeconds()).padStart(2, "0");
+
+      currentTimeDisplay.textContent =
+        year + "年" + month + "月" + day + "日(" + weekday + ") " +
+        hours + ":" + minutes + ":" + seconds;
+    }
+
+    // 日付を "YYYY-MM-DD" の文字列にする関数
+    function formatDateKey(year, month, day) {
+      const m = String(month + 1).padStart(2, "0");
+      const d = String(day).padStart(2, "0");
+      return year + "-" + m + "-" + d;
+    }
+
+    // 今日の日付文字列
+    const todayKey = formatDateKey(today.getFullYear(), today.getMonth(), today.getDate());
+
+    // 2. ブラウザ(localStorage)からデータを読み込む関数
+    function loadTodos() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) {
+            todos = parsed;
+          }
+        }
+      } catch (error) {
+        console.error("データの読み込みに失敗しました:", error);
+        todos = [];
+      }
+    }
+
+    // 3. ブラウザ(localStorage)へデータを保存する関数
+    function saveTodos() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
+      } catch (error) {
+        console.error("データの保存に失敗しました:", error);
+      }
+    }
+
+    // 4. カレンダーを描き直す関数
+    function renderCalendar() {
+      calendarTitle.textContent = currentYear + "年 " + (currentMonth + 1) + "月";
+      calendarDays.innerHTML = "";
+
+      // その月の1日の曜日（0=日曜〜6=土曜）と、月末の日付を調べる
+      const firstDayOfWeek = new Date(currentYear, currentMonth, 1).getDay();
+      const lastDate = new Date(currentYear, currentMonth + 1, 0).getDate();
+
+      // 1日より前の空のマスを入れる
+      for (let i = 0; i < firstDayOfWeek; i++) {
+        const emptyCell = document.createElement("div");
+        emptyCell.className = "calendar-empty";
+        calendarDays.appendChild(emptyCell);
+      }
+
+      // 1日から月末まで日付ボタンを作る
+      for (let day = 1; day <= lastDate; day++) {
+        const dateKey = formatDateKey(currentYear, currentMonth, day);
+        const dayBtn = document.createElement("button");
+        dayBtn.type = "button";
+        dayBtn.className = "calendar-day";
+        dayBtn.textContent = day;
+
+        if (dateKey === todayKey) {
+          dayBtn.classList.add("today");
+        }
+        if (dateKey === selectedDate) {
+          dayBtn.classList.add("selected");
+        }
+
+        // その日が期限になっている「未完了」のやることがあるか調べる
+        const hasDue = todos.some(function (todo) {
+          return !todo.done && todo.due === dateKey;
+        });
+
+        if (hasDue) {
+          const dot = document.createElement("span");
+          dot.className = "due-dot";
+          dayBtn.appendChild(dot);
+          dayBtn.setAttribute("aria-label", (currentMonth + 1) + "月" + day + "日 期限あり");
+        } else {
+          dayBtn.setAttribute("aria-label", (currentMonth + 1) + "月" + day + "日");
+        }
+
+        // 日付をクリックしたら、その日のやることだけを表示（もう一度押すと解除）
+        dayBtn.addEventListener("click", function () {
+          if (selectedDate === dateKey) {
+            selectedDate = "";
+          } else {
+            selectedDate = dateKey;
+            dateInput.value = dateKey; // 追加するときの期限にも自動セット
+          }
+          renderAll();
+        });
+
+        calendarDays.appendChild(dayBtn);
+      }
+    }
+
+    // 5. やること一覧と件数を描き直す関数
+    function renderTodos() {
+      list.innerHTML = "";
+
+      // 絞り込みバーの表示切り替え
+      if (selectedDate !== "") {
+        filterBar.style.display = "flex";
+        filterLabel.textContent = selectedDate + " が期限のやること";
+      } else {
+        filterBar.style.display = "none";
+      }
+
+      // 1件もないとき
+      if (todos.length === 0) {
+        emptyMessage.textContent = "まだやることがありません。上の欄に入力して追加しましょう。";
+        emptyMessage.style.display = "block";
+        list.style.display = "none";
+        countDisplay.style.display = "none";
+        return;
+      }
+
+      // 表示する項目だけを集める（絞り込み中は日付が一致するものだけ）
+      const visibleItems = [];
+      todos.forEach(function (todo, index) {
+        if (selectedDate === "" || todo.due === selectedDate) {
+          visibleItems.push({ todo: todo, index: index });
+        }
+      });
+
+      // 絞り込み結果が0件のとき
+      if (visibleItems.length === 0) {
+        emptyMessage.textContent = "この日が期限のやることはありません。";
+        emptyMessage.style.display = "block";
+        list.style.display = "none";
+      } else {
+        emptyMessage.style.display = "none";
+        list.style.display = "block";
+
+        visibleItems.forEach(function (entry) {
+          const todo = entry.todo;
+          const index = entry.index;
+
+          // 行（li要素）を作る
+          const item = document.createElement("li");
+          item.className = "todo-item";
+          if (todo.done) {
+            item.classList.add("completed");
+          }
+
+          // チェックボックスを作る
+          const checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          checkbox.className = "todo-checkbox";
+          checkbox.checked = todo.done;
+          checkbox.setAttribute("aria-label", todo.text + " を完了にする");
+
+          checkbox.addEventListener("change", function () {
+            todos[index].done = checkbox.checked;
+            saveTodos();
+            renderAll();
+          });
+
+          // やることの文字と期限を入れる枠
+          const contentDiv = document.createElement("div");
+          contentDiv.className = "todo-content";
+
+          const textSpan = document.createElement("span");
+          textSpan.className = "todo-text";
+          // textContentを使うことで、HTMLタグが入力されても安全な文字として表示される
+          textSpan.textContent = todo.text;
+          contentDiv.appendChild(textSpan);
+
+          if (todo.due) {
+            const dueSpan = document.createElement("span");
+            dueSpan.className = "todo-due";
+            dueSpan.textContent = "期限: " + todo.due;
+            contentDiv.appendChild(dueSpan);
+          }
+
+          // 削除ボタンを作る
+          const deleteButton = document.createElement("button");
+          deleteButton.type = "button";
+          deleteButton.className = "delete-button";
+          deleteButton.textContent = "削除";
+
+          deleteButton.addEventListener("click", function () {
+            todos.splice(index, 1);
+            saveTodos();
+            renderAll();
+          });
+
+          // 左から「チェックボックス」「やること（＋期限）」「削除ボタン」の順に入れる
+          item.appendChild(checkbox);
+          item.appendChild(contentDiv);
+          item.appendChild(deleteButton);
+
+          list.appendChild(item);
+        });
+      }
+
+      // 下部に未完了の数と全体の数を表示する（全体の件数）
+      let remainingCount = 0;
+      todos.forEach(function (todo) {
+        if (!todo.done) {
+          remainingCount++;
+        }
+      });
+
+      countDisplay.style.display = "block";
+      countDisplay.textContent =
+        "残り " + remainingCount + " 件(全部で " + todos.length + " 件)";
+    }
+
+    // カレンダーと一覧をまとめて更新する関数
+    function renderAll() {
+      renderCalendar();
+      renderTodos();
+    }
+
+    // 6. 「追加」ボタンが押されたとき（またはEnterキーを押したとき）の動き
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+
+      const text = input.value.trim();
+      if (text === "") {
+        return;
+      }
+
+      todos.push({
+        text: text,
+        due: dateInput.value, // 日付が空なら "" が入る
+        done: false
+      });
+
+      saveTodos();
+      renderAll();
+
+      // 入力欄を空にして、続けて入力できるようにカーソルを戻す
+      input.value = "";
+      input.focus();
+    });
+
+    // カレンダーの「前月」「次月」ボタンの動き
+    prevMonthBtn.addEventListener("click", function () {
+      currentMonth--;
+      if (currentMonth < 0) {
+        currentMonth = 11;
+        currentYear--;
+      }
+      renderCalendar();
+    });
+
+    nextMonthBtn.addEventListener("click", function () {
+      currentMonth++;
+      if (currentMonth > 11) {
+        currentMonth = 0;
+        currentYear++;
+      }
+      renderCalendar();
+    });
+
+    // 「すべて表示」ボタンの動き
+    filterClearBtn.addEventListener("click", function () {
+      selectedDate = "";
+      renderAll();
+    });
+
+    // 7. アプリを開いたときに最初に実行する処理
+    createSnowflakes();
+    updateCurrentTime();
+    setInterval(updateCurrentTime, 1000); // 1秒ごとに時計を更新する
+    loadTodos();
+    renderAll();
+  </script>
+</body>
+</html>
